@@ -9,7 +9,8 @@ URL copying belongs to the separate Instant Copy URL extension. Do not add it he
 ## Product invariants
 
 - Close source tabs only after ProfileBar reports success, and only if they are unchanged. Otherwise leave them open and explain why.
-- Never send a URL anywhere except the local native host, and only after an explicit menu choice, when a user's link-routing rule names another profile for a new tab, or when the user's fallback profile takes an unmatched link from another app.
+- Never send a URL anywhere except the local native host, and only after an explicit menu choice, when a user's link-routing rule names another profile for a new tab, when the user's fallback profile takes an unmatched link from another app, or when the user picks a profile in the chooser that an ask rule or ask fallback shows.
+- A single arriving URL that a tab in this profile already shows brings that tab forward instead of opening a copy. Several URLs always open as new tabs, in order.
 - Link routing acts only on new tabs and never on popups, arrivals, sign-in sites, or tabs created in the first 3 seconds after the extension starts. Arrivals open blank and load their URL after request blocking skips them.
 - `routing-rules.js` defines rule precedence, and the request-blocking priorities must pick the same winner. Change both together. ProfileBar Settings has a Swift copy of the matcher for **Test a link**. Add matching cases to `test/routing-cases.json`, which both test suites read, and keep the sign-in host list the same in both.
 - Reload a tab after a request block at most once, because another extension may block it too.
@@ -24,6 +25,7 @@ URL copying belongs to the separate Instant Copy URL extension. Do not add it he
 - `router.js`: link routing in the service worker. It tracks new tabs, keeps the request-blocking rules, asks ProfileBar to route matching tabs, and opens arrivals.
 - `routing-rules.js`: rule matching, precedence, and request-blocking rules, shared by the service worker and the setup page.
 - `tab-splits.js`: finds the split views in a move and splits the arrived tabs again, shared by the service worker and the group receiver.
+- `choose-profile.*`: replaces a new tab whose rule, or the fallback, says **Ask each time**, and sends the user's pick to the service worker.
 - `identify.*`: ProfileBar opens it in each profile so this copy of the extension learns its profile directory.
 - `group-receiver.*`: claims a group handoff in the destination profile and recreates it.
 - `setup.*`: first-run and options page with a live ProfileBar connection check and the link-routing settings.

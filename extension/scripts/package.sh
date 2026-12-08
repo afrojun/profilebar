@@ -10,6 +10,8 @@ cd "$root"
 
 zip -q -FS "$archive" \
   background.js \
+  choose-profile.html \
+  choose-profile.js \
   group-receiver.html \
   group-receiver.js \
   icons/icon-16.png \

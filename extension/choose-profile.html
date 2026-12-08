@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Choose a profile</title>
+    <style>
+      body { max-width: 34rem; margin: 4rem auto; padding: 0 1.5rem; font: 16px/1.5 system-ui, sans-serif; color: #172033; }
+      h1 { font-size: 1.5rem; margin-bottom: 0.25rem; }
+      #site { margin-top: 0; color: #5f6368; overflow-wrap: anywhere; }
+      #choices { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 1.5rem 0; }
+      #choices button {
+        min-height: 44px; padding: 0 18px; color: #fff; background: #3157f6; border: 0; border-radius: 8px;
+        font: 650 15px/1 system-ui, sans-serif; cursor: pointer;
+      }
+      #choices button:hover { background: #2447db; }
+      #choices button:disabled { cursor: default; opacity: 0.55; }
+      #choices button:focus-visible { outline: 3px solid #8ab4f8; outline-offset: 3px; }
+      #result { min-height: 1.5em; color: #b3261e; }
+      a { color: #1769aa; }
+    </style>
+    <script defer src="choose-profile.js"></script>
+  </head>
+  <body>
+    <h1>Open this link in</h1>
+    <p id="site"></p>
+    <div id="choices"></div>
+    <label><input id="remember" type="checkbox"> <span id="remember-label">Always open this site in the profile I choose</span></label>
+    <p id="result" role="status"></p>
+    <p><a id="open-here" hidden>Open the link in this profile</a></p>
+  </body>
+</html>

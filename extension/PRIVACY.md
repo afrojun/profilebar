@@ -1,6 +1,6 @@
 # ProfileBar for Chrome Privacy Policy
 
-Effective date: 5 November 2026
+Effective date: 8 December 2026
 
 ProfileBar for Chrome reads tab URLs when you choose a move action from its
 right-click menu, and when a new tab opens if you use link routing. For a move,
@@ -14,13 +14,20 @@ one half of a split view from the tab strip, it also reads the other half so
 both move together.
 
 Link routing reads the URL of each new tab, and any redirect in its first
-moments, and compares it with your rules on your Mac. It never reads the tabs
-you already had open or pages you navigate to inside a tab. When a rule names
-another profile, the extension sends that one URL and the profile directory to
-ProfileBar, which opens it there, and the extension then closes the new tab. If
-you choose a profile under **Open other links from apps in**, links from other
-apps that match no rule are sent to that profile the same way. Other URLs that
-match no rule never leave the extension. Your rules are
+moments, and compares it with your rules on your Mac. It never reads pages you
+navigate to inside a tab. When a rule names another profile, the extension
+sends that one URL and the profile directory to ProfileBar, which opens it
+there, and the extension then closes the new tab. If you choose a profile under
+**Open other links from apps in**, links from other apps that match no rule are
+sent to that profile the same way. When a rule or that setting says **Ask each
+time**, the tab shows the extension's profile chooser, and the URL is sent to
+ProfileBar only for the profile you pick. Other URLs that match no rule never
+leave the extension.
+
+When ProfileBar opens a single page in a profile, the extension there compares
+its URL with the URLs of that profile's open tabs, on your Mac, so it can bring
+a tab that already shows the page forward instead of opening a copy. It sends
+nothing about those tabs anywhere. Your rules are
 kept in a file that ProfileBar owns on your Mac. The extension stores only the
 name of the profile directory it runs in, which it learns when you choose
 **Identify profiles**.
@@ -59,7 +66,8 @@ Store User Data Policy, including the Limited Use requirements.
 - `storage` remembers which profile directory this copy of the extension runs in.
 - `tabs` reads the URLs of the tabs you choose to move and closes them after a
   successful move. It also checks the active tab's URL and group to show only
-  the toolbar actions that apply, and which tabs share a split view.
+  the toolbar actions that apply, which tabs share a split view, and whether a
+  tab already shows a page that arrives from another profile.
 - `tabGroups` reads a chosen group's visible details and recreates them in the
   destination profile, and checks whether the focused window has a group.
 - `webNavigation` tells link routing which new tabs a web page opened, so the

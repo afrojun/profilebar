@@ -80,6 +80,17 @@ apps that match no rule to one profile, as Finicky's default browser does,
 choose it under **Open other links from apps in**. Links that pages open never
 use it.
 
+Choose **Ask each time** instead of a profile, for a rule or for other links
+from apps, to pick the profile when the link opens. The tab shows a button for
+each profile, and the page loads only in the one you click. Tick **Always open
+this site in the profile I choose** to add a site rule for the link's site, so
+that site stops asking.
+
+When the link is already open in its profile, ProfileBar brings that tab
+forward instead of opening a copy. This also applies when you move a single
+tab. It needs ProfileBar for Chrome in that profile, and the address must match
+exactly.
+
 Link routing never moves:
 
 - Navigation inside an existing tab, popup windows such as sign-in windows, or

@@ -501,3 +501,83 @@ test("an older ProfileBar hides the rules and asks for an update", async () => {
   assert.equal(elements["#routing-identity"].hidden, true);
   assert.match(elements["#routing-status"].textContent, /Update ProfileBar to version 1\.5/);
 });
+
+test("the setup page offers Ask each time for rules and the fallback, and explains it in the link test", async () => {
+  const settings = { ...savedRules, fallbackProfileDirectory: "ask", rules: [{ ...savedRules.rules[0], profileDirectory: "ask" }] };
+  const { elements } = routingSetup({ routing: { status: "connected", profileDirectory: "Default", settings } });
+  await flush();
+  const profile = elements["#rule-rows"].children[0].querySelectorAll("select")[1];
+  assert.deepEqual(profile.children.map(({ value, text }) => [value, text]),
+    [["Default", "Personal"], ["Profile 2", "Work"], ["ask", "Ask each time"]]);
+  assert.equal(profile.value, "ask");
+  assert.equal(elements["#fallback-profile"].value, "ask");
+
+  const linkTest = elements["#link-test"];
+  linkTest.value = "https://github.com/team/repo";
+  linkTest.listeners.input();
+  assert.equal(elements["#link-test-result"].textContent,
+    "Asks which profile to open it in, using the site rule github.com/team.");
+  linkTest.value = "https://example.com/";
+  linkTest.listeners.input();
+  assert.equal(elements["#link-test-result"].textContent,
+    "No rule matches. From other apps it asks which profile to open it in. From web pages it stays where it opened.");
+});
+
+function chooserHarness({ link, profiles = routingProfiles, onChoose = () => ({ ok: true }) }) {
+  const selectors = {
+    "#site": "p", "#choices": "div", "#remember": "input", "#remember-label": "span", "#result": "p", "#open-here": "a",
+  };
+  const elements = {};
+  for (const [selector, tagName] of Object.entries(selectors)) elements[selector] = fakeElement(tagName);
+  const messages = [];
+  runPage("choose-profile.html", {
+    chrome: { runtime: { async sendMessage(message) {
+      messages.push(plain(message));
+      if (message.type === "check-profilebar") return { state: "ready", profiles };
+      if (message.type === "get-link-routing") return { status: "connected", profileDirectory: "Default" };
+      return onChoose(message);
+    } } },
+    console: { error() {} },
+    document: { querySelector: (selector) => elements[selector], createElement: fakeElement },
+    location: { hash: `#${encodeURIComponent(link)}` },
+    URL,
+  });
+  return { elements, messages };
+}
+
+test("the profile chooser lists every profile and sends the choice with the remember box", async () => {
+  const { elements, messages } = chooserHarness({ link: "https://docs.example.net/d/1?x=1#h" });
+  await flush();
+  assert.equal(elements["#site"].textContent, "https://docs.example.net");
+  assert.equal(elements["#remember-label"].textContent, "Always open docs.example.net in the profile I choose");
+  const buttons = elements["#choices"].children;
+  assert.deepEqual(buttons.map((button) => button.textContent), ["Personal (this profile)", "Work"]);
+
+  elements["#remember"].checked = true;
+  buttons[1].listener();
+  assert.equal(buttons[0].disabled, true, "a second click cannot open the link twice");
+  await flush();
+  assert.deepEqual(messages.at(-1), {
+    type: "open-in-profile", url: "https://docs.example.net/d/1?x=1#h", profileDirectory: "Profile 2", remember: true,
+  });
+});
+
+test("the profile chooser shows why a choice failed and lets the user try again", async () => {
+  const { elements } = chooserHarness({
+    link: "https://docs.example.net/d/1", onChoose: () => ({ ok: false, message: "Open ProfileBar, then try again." }),
+  });
+  await flush();
+  const buttons = elements["#choices"].children;
+  buttons[1].listener();
+  await flush();
+  assert.equal(elements["#result"].textContent, "Open ProfileBar, then try again.");
+  assert.equal(buttons[1].disabled, false);
+});
+
+test("without ProfileBar the profile chooser still lets the link open here", async () => {
+  const { elements } = chooserHarness({ link: "https://docs.example.net/d/1", profiles: [] });
+  await flush();
+  assert.match(elements["#result"].textContent, /ProfileBar is not connected/);
+  assert.equal(elements["#open-here"].hidden, false);
+  assert.equal(elements["#open-here"].href, "https://docs.example.net/d/1");
+});

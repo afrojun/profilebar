@@ -13,17 +13,24 @@ struct LinkRoutingSettings: Codable, Equatable {
         "accounts.google.com", "login.microsoftonline.com", "login.live.com", "appleid.apple.com", "okta.com",
     ]
 
+    /// A rule or the fallback names this instead of a profile directory to ask which profile opens the link.
+    /// extension/routing-rules.js keeps the same value. Chrome never gives a profile this directory name.
+    static let askDestination = "ask"
+
     var version = 1
     var routeFrom = Sources(otherApps: true, webPages: true)
     var rules: [LinkRule] = []
-    /// Where links from other apps that match no rule open. Nil leaves them where Chrome opens them.
+    /// Where links from other apps that match no rule open, or `askDestination`. Nil leaves them where Chrome opens
+    /// them.
     var fallbackProfileDirectory: String?
 
     /// Returns the settings with hosts lowercased and unused rule fields removed, or the first problem found.
+    /// Settings that ask are version 2. A helper from before ProfileBar could ask rejects that version, because it
+    /// would route a link to `askDestination` as a profile directory, and Chrome would create that profile.
     func validated() throws -> LinkRoutingSettings {
-        guard version == 1 else { throw LinkRoutingError(.unsupportedVersion) }
+        guard (1...2).contains(version) else { throw LinkRoutingError(.unsupportedVersion) }
         guard rules.count <= Self.maximumRuleCount else { throw LinkRoutingError(.tooManyRules) }
-        if let fallbackProfileDirectory, !ChromeProfile.isValidDirectory(fallbackProfileDirectory) {
+        if let fallbackProfileDirectory, !Self.isValidDestination(fallbackProfileDirectory) {
             throw LinkRoutingError(.invalidFallbackProfile)
         }
         var result = self
@@ -34,7 +41,15 @@ struct LinkRoutingSettings: Codable, Equatable {
                 throw LinkRoutingError(error, ruleIndex: index)
             }
         }
+        let asks =
+            fallbackProfileDirectory == Self.askDestination
+            || rules.contains { $0.profileDirectory == Self.askDestination }
+        result.version = asks ? 2 : 1
         return result
+    }
+
+    fileprivate static func isValidDestination(_ destination: String) -> Bool {
+        destination == askDestination || ChromeProfile.isValidDirectory(destination)
     }
 }
 
@@ -51,13 +66,14 @@ struct LinkRule: Codable, Equatable {
     var host: String?
     var pathPrefix: String?
     var text: String?
+    /// A profile directory, or `LinkRoutingSettings.askDestination`.
     var profileDirectory: String
 
     fileprivate func validated() throws(LinkRoutingError.Reason) -> LinkRule {
         guard (1...64).contains(id.count), id.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }) else {
             throw .invalidID
         }
-        guard ChromeProfile.isValidDirectory(profileDirectory) else { throw .invalidProfile }
+        guard LinkRoutingSettings.isValidDestination(profileDirectory) else { throw .invalidProfile }
         switch kind {
         case .host:
             var host = (host ?? "").lowercased()

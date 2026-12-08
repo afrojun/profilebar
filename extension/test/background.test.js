@@ -26,6 +26,7 @@ function menuHarness({
   const tabUpdates = [];
   const windowTypes = new Map();
   let beforeWindowCheck = null;
+  let afterTabQuery = null;
   const storage = { profileDirectory };
   let nextTabId = 500;
   let nextUUID = 1;
@@ -129,9 +130,16 @@ function menuHarness({
       },
       async reload(id) { reloadedTabs.push(id); },
       ...(canSplit && { async createSplit(ids) { splits.push(ids); } }),
-      async update(id, properties) { tabUpdates.push({ id, ...properties }); },
+      // Like Chrome, it rejects a closed tab and returns the tab, which still shows its old page while a new URL loads.
+      async update(id, properties) {
+        tabUpdates.push({ id, ...properties });
+        if (!tabs.has(id)) throw new Error(`No tab with id: ${id}.`);
+        return tabs.get(id);
+      },
       async query({ active, highlighted, groupId, windowId }) {
-        return [...tabs.values()].filter((tab) => (!active || tab.active) && (!highlighted || tab.highlighted)
+        const queried = [...tabs.values()];
+        afterTabQuery?.();
+        return queried.filter((tab) => (!active || tab.active) && (!highlighted || tab.highlighted)
           && (groupId === undefined || tab.groupId === groupId)
           && (windowId === undefined || tab.windowId === windowId));
       },
@@ -215,6 +223,7 @@ function menuHarness({
     advance,
     setWindowType(id, type) { windowTypes.set(id, type); },
     onWindowCheck(callback) { beforeWindowCheck = callback; },
+    afterTabQuery(callback) { afterTabQuery = callback; },
     listeners,
     menus,
     nativeMessages,
@@ -238,6 +247,7 @@ function menuHarness({
       return checked;
     },
     setTab(tab) { tabs.set(tab.id, tab); },
+    deleteTab(id) { tabs.delete(id); },
     failRuleUpdates(error) { ruleUpdateError = error; },
     setGroup(group) { groups.set(group.id, group); },
     deleteGroup(id) { groups.delete(id); },
@@ -1051,4 +1061,249 @@ test("always opening a site in a profile saves a host rule and moves the page th
   });
   assert.equal(harness.nativeMessages.at(-1).message.type, "openURL");
   assert.deepEqual(harness.removedTabs, [42]);
+});
+
+const askRules = {
+  ...workRules,
+  rules: [...workRules.rules, { id: "c", kind: "host", host: "docs.example.net", pathPrefix: "", profileDirectory: "ask" }],
+};
+const chooserURL = (url) => `chrome-extension://${extensionID}/choose-profile.html#${encodeURIComponent(url)}`;
+
+test("a link whose rule says ask is blocked here and replaced by the profile chooser", async () => {
+  const { harness, port } = await connectedRouter({ settings: askRules });
+  const askRule = harness.ruleUpdates.at(-1).addRules.find((rule) => rule.condition.urlFilter === "||docs.example.net^");
+  assert.equal(askRule.action.type, "block", "the page must not load before the user picks a profile");
+
+  openExternalLink(harness, 40, "https://docs.example.net/d/1");
+  await flush();
+  harness.listeners.navigationError({ tabId: 40, frameId: 0, error: "net::ERR_BLOCKED_BY_CLIENT" });
+  await flush();
+  assert.deepEqual(routeMessages(port), []);
+  assert.deepEqual(plain(harness.tabUpdates.at(-1)), { id: 40, url: chooserURL("https://docs.example.net/d/1") });
+  assert.deepEqual(harness.reloadedTabs, [], "the chooser replaces the blocked page, so it is not reloaded");
+  assert.ok(harness.ruleUpdates.at(-1).addRules[0].condition.excludedTabIds.includes(40));
+});
+
+test("an unmatched link from another app asks when the fallback says ask, and links from pages stay", async () => {
+  const { harness } = await connectedRouter({ settings: { ...workRules, fallbackProfileDirectory: "ask" } });
+  openExternalLink(harness, 41, "https://news.example.org/");
+  openFromPage(harness, 42, "https://news.example.org/from-page");
+  await flush();
+  assert.deepEqual(plain(harness.tabUpdates), [{ id: 41, url: chooserURL("https://news.example.org/") }]);
+});
+
+function chooseProfile(harness, choice, tab = { id: 40, windowId: 1 }) {
+  let response;
+  harness.listeners.message({ type: "open-in-profile", url: "https://docs.example.net/d/1", ...choice },
+    { tab }, (value) => { response = value; });
+  return flush().then(() => plain(response));
+}
+
+test("choosing another profile opens the link there and closes the chooser", async () => {
+  const { harness } = await connectedRouter({ settings: askRules });
+  harness.setTab({ id: 40, windowId: 1 });
+  assert.deepEqual(await chooseProfile(harness, { profileDirectory: "Profile 2", remember: false }), { ok: true });
+  assert.deepEqual(plain(harness.nativeMessages.at(-1).message), {
+    type: "openURL", profileDirectory: "Profile 2", url: "https://docs.example.net/d/1",
+  });
+  assert.deepEqual(harness.removedTabs, [40]);
+});
+
+test("choosing this profile loads the link in the chooser's tab, past the ask rule's block", async () => {
+  const { harness } = await connectedRouter({ settings: askRules });
+  harness.setTab({ id: 40, windowId: 1 });
+  assert.deepEqual(await chooseProfile(harness, { profileDirectory: "Default", remember: false }), { ok: true });
+  assert.ok(harness.ruleUpdates.at(-1).addRules.every((rule) => rule.condition.excludedTabIds.includes(40)));
+  assert.deepEqual(plain(harness.tabUpdates.at(-1)), { id: 40, url: "https://docs.example.net/d/1" });
+  assert.equal(harness.nativeMessages.some(({ message }) => message.type === "openURL"), false);
+});
+
+test("remembering a choice saves a rule for the link's site before opening it", async () => {
+  const { harness } = await connectedRouter({ settings: askRules });
+  harness.setTab({ id: 40, windowId: 1 });
+  assert.deepEqual(await chooseProfile(harness, { profileDirectory: "Profile 2", remember: true }), { ok: true });
+  const saved = harness.nativeMessages.find(({ message }) => message.type === "saveLinkRouting").message;
+  assert.deepEqual(plain(saved.settings.rules.map(({ host, profileDirectory }) => [host, profileDirectory])), [
+    ["jira.example.com", "Profile 2"], ["example.com", "Default"], ["docs.example.net", "Profile 2"],
+  ], "the exact-host rule replaces the ask rule for the same site");
+  assert.equal(harness.nativeMessages.at(-1).message.type, "openURL");
+});
+
+test("a failed choice keeps the chooser open with a reason", async () => {
+  const { harness } = await connectedRouter({ settings: askRules, hostResponse: { ok: false, error: "operation_failed" } });
+  harness.setTab({ id: 40, windowId: 1 });
+  const response = await chooseProfile(harness, { profileDirectory: "Profile 2", remember: false });
+  assert.equal(response.ok, false);
+  assert.match(response.message, /could not open the link in that profile/);
+  assert.deepEqual(harness.removedTabs, []);
+});
+
+test("a single link that a tab here already shows brings that tab forward instead of opening a copy", async () => {
+  const { harness, port } = await connectedRouter();
+  harness.setTab({ id: 60, windowId: 3, url: "https://jira.example.com/browse/X-9" });
+  port.receive({ type: "open", requestId: "r7", urls: ["https://jira.example.com/browse/X-9"] });
+  await flush();
+  assert.deepEqual(harness.openedTabs, []);
+  assert.deepEqual(plain(harness.tabUpdates.at(-1)), { id: 60, active: true });
+  assert.deepEqual(plain(harness.windowUpdates.at(-1)), { id: 3, focused: true });
+  assert.deepEqual(port.messages.at(-1), { type: "opened", requestId: "r7", ok: true, started: true });
+
+  // Several tabs keep their order, so they always open as new tabs.
+  port.receive({ type: "open", requestId: "r8", urls: ["https://jira.example.com/browse/X-9", "https://example.com/b"] });
+  await flush();
+  assert.equal(harness.openedTabs.length, 2);
+});
+
+test("a chooser tab that the user navigated elsewhere stays open after the link opens", async () => {
+  const { harness } = await connectedRouter({ settings: askRules });
+  const chooser = { id: 40, windowId: 1, url: chooserURL("https://docs.example.net/d/1") };
+  harness.setTab({ ...chooser, url: "https://example.org/elsewhere" });
+  assert.deepEqual(await chooseProfile(harness, { profileDirectory: "Profile 2", remember: false }, chooser),
+    { ok: true });
+  assert.deepEqual(harness.removedTabs, []);
+
+  assert.deepEqual(await chooseProfile(harness, { profileDirectory: "Default", remember: false }, chooser),
+    { ok: true });
+  assert.equal(harness.tabUpdates.some(({ url }) => url === "https://docs.example.net/d/1"), false,
+    "the page the user went to is not replaced");
+});
+
+test("a choice made while Chrome starts waits until startup ends", async () => {
+  const { harness } = await connectedRouter({ settings: askRules, settleStartup: false });
+  harness.setTab({ id: 40, windowId: 1 });
+  let response;
+  harness.listeners.message(
+    { type: "open-in-profile", url: "https://docs.example.net/d/1", profileDirectory: "Profile 2", remember: false },
+    { tab: { id: 40, windowId: 1 } }, (value) => { response = value; });
+  await flush();
+  assert.equal(harness.nativeMessages.some(({ message }) => message.type === "openURL"), false);
+  harness.advance(STARTUP_MS);
+  await flush();
+  assert.equal(harness.nativeMessages.at(-1).message.type, "openURL");
+  assert.deepEqual(plain(response), { ok: true });
+});
+
+test("remembering a choice is refused when a rule with a path for the page would still win", async () => {
+  const settings = {
+    ...workRules,
+    rules: [{ id: "p", kind: "host", host: "docs.example.net", pathPrefix: "/d", profileDirectory: "ask" }],
+  };
+  const { harness } = await connectedRouter({ settings });
+  harness.setTab({ id: 40, windowId: 1 });
+  const response = await chooseProfile(harness, { profileDirectory: "Profile 2", remember: true });
+  assert.equal(response.ok, false);
+  assert.match(response.message, /more specific rule for this page wins/);
+  assert.equal(harness.nativeMessages.some(({ message }) => ["saveLinkRouting", "openURL"].includes(message.type)),
+    false);
+});
+
+test("an arrival never reuses a fresh tab, which may still be routed away and closed", async () => {
+  const { harness, port } = await connectedRouter();
+  openExternalLink(harness, 61, "https://news.example.org/");
+  port.receive({ type: "open", requestId: "r9", urls: ["https://news.example.org/"] });
+  await flush();
+  assert.equal(harness.openedTabs.length, 1, "the arrival opens its own tab");
+});
+
+test("an arrival opens a new tab when the matching tab navigates elsewhere before it comes forward", async () => {
+  const { harness, port } = await connectedRouter();
+  harness.setTab({ id: 62, windowId: 3, url: "https://jira.example.com/browse/X-9" });
+  harness.afterTabQuery(() => {
+    harness.afterTabQuery(null);
+    harness.setTab({ id: 62, windowId: 3, url: "https://example.org/elsewhere" });
+  });
+  port.receive({ type: "open", requestId: "r10", urls: ["https://jira.example.com/browse/X-9"] });
+  await flush();
+  assert.equal(harness.openedTabs.length, 1);
+  assert.deepEqual(plain(harness.tabUpdates.at(-1)), { id: 500, url: "https://jira.example.com/browse/X-9" });
+  assert.deepEqual(port.messages.at(-1), { type: "opened", requestId: "r10", ok: true, started: true });
+});
+
+test("the chooser does not replace a page the tab started loading while its window was checked", async () => {
+  const { harness } = await connectedRouter({ settings: askRules });
+  harness.onWindowCheck(() => {
+    harness.onWindowCheck(null);
+    harness.setTab({ id: 43, windowId: 1, pendingUrl: "https://example.org/typed" });
+  });
+  openExternalLink(harness, 43, "https://docs.example.net/d/1");
+  await flush();
+  assert.deepEqual(harness.tabUpdates, []);
+});
+
+test("a chooser tab that is loading another page is left to load it", async () => {
+  const { harness } = await connectedRouter({ settings: askRules });
+  const chooser = { id: 40, windowId: 1, url: chooserURL("https://docs.example.net/d/1") };
+  harness.setTab({ ...chooser, pendingUrl: "https://example.org/elsewhere" });
+  assert.deepEqual(await chooseProfile(harness, { profileDirectory: "Profile 2", remember: false }, chooser),
+    { ok: true });
+  assert.deepEqual(harness.removedTabs, []);
+});
+
+test("saving settings that ask sends version 2, and an older ProfileBar's refusal asks for an update", async () => {
+  const { harness } = await connectedRouter({
+    settings: askRules, hostResponse: { ok: false, error: "unsupported_version", message: "A newer ProfileBar…" },
+  });
+  let response;
+  harness.listeners.message({ type: "save-link-routing", settings: askRules }, {}, (value) => { response = value; });
+  await flush();
+  assert.equal(harness.nativeMessages.at(-1).message.settings.version, 2);
+  assert.deepEqual(plain(response), { ok: false, error: "update-required", message: "Update ProfileBar to use Ask each time." });
+
+  harness.listeners.message({ type: "save-link-routing", settings: { ...workRules, version: 2 } }, {}, () => {});
+  await flush();
+  assert.equal(harness.nativeMessages.at(-1).message.settings.version, 1, "settings without ask stay version 1");
+});
+
+test("Always open this site in explains a more specific rule that would still win, and moves nothing", async () => {
+  const settings = {
+    ...workRules,
+    rules: [{ id: "p", kind: "host", host: "wiki.example.org", pathPrefix: "/page", profileDirectory: "Default" }],
+  };
+  const { harness } = await connectedRouter({ settings });
+  harness.listeners.clicked(
+    { menuItemId: "always:Profile%202", pageUrl: "https://wiki.example.org/page" },
+    { id: 42, url: "https://wiki.example.org/page" },
+  );
+  await flush();
+  assert.equal(harness.openedTabs.at(-1).url, `chrome-extension://${extensionID}/move-status.html#rule-overridden`);
+  assert.equal(harness.nativeMessages.some(({ message }) => ["saveLinkRouting", "openURL"].includes(message.type)),
+    false);
+});
+
+test("an arrival opens a new tab when the matching tab navigates elsewhere while its window comes forward",
+  async () => {
+    const { harness, port } = await connectedRouter();
+    harness.setTab({ id: 63, windowId: 3, url: "https://jira.example.com/browse/X-9" });
+    harness.onWindowCheck(() => {
+      harness.onWindowCheck(null);
+      harness.setTab({ id: 63, windowId: 3, pendingUrl: "https://example.org/elsewhere" });
+    });
+    port.receive({ type: "open", requestId: "r11", urls: ["https://jira.example.com/browse/X-9"] });
+    await flush();
+    assert.equal(harness.openedTabs.length, 1);
+    assert.deepEqual(port.messages.at(-1), { type: "opened", requestId: "r11", ok: true, started: true });
+  });
+
+test("an arrival opens a new tab when the matching tab closes before it comes forward", async () => {
+  const { harness, port } = await connectedRouter();
+  harness.setTab({ id: 64, windowId: 3, url: "https://jira.example.com/browse/X-9" });
+  harness.afterTabQuery(() => {
+    harness.afterTabQuery(null);
+    harness.deleteTab(64);
+  });
+  port.receive({ type: "open", requestId: "r12", urls: ["https://jira.example.com/browse/X-9"] });
+  await flush();
+  assert.equal(harness.openedTabs.length, 1, "the arrival opens here, so routing never moves it again");
+  assert.deepEqual(port.messages.at(-1), { type: "opened", requestId: "r12", ok: true, started: true });
+});
+
+test("the chooser does not replace a browser page the tab started loading while its window was checked", async () => {
+  const { harness } = await connectedRouter({ settings: askRules });
+  harness.onWindowCheck(() => {
+    harness.onWindowCheck(null);
+    harness.setTab({ id: 44, windowId: 1, pendingUrl: "chrome://settings/" });
+  });
+  openExternalLink(harness, 44, "https://docs.example.net/d/1");
+  await flush();
+  assert.deepEqual(harness.tabUpdates, []);
 });

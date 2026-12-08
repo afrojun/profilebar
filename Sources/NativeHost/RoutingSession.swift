@@ -54,10 +54,13 @@ final class RoutingSession {
         }
     }
 
+    /// The extension asks the user itself for an ask rule, so a route to `askDestination` is an older extension's,
+    /// and opening it would make Chrome create a profile with that name.
     private func route(_ message: [String: Any]) {
         var opened = false
         if let rawURL = message["url"] as? String, let url = ProfileBridge.webURL(rawURL),
-            let directory = message["profileDirectory"] as? String, ChromeProfile.isValidDirectory(directory)
+            let directory = message["profileDirectory"] as? String, ChromeProfile.isValidDirectory(directory),
+            directory != LinkRoutingSettings.askDestination
         {
             opened = (try? ProfileOpener.open([url], inProfileDirectory: directory)) != nil
         }

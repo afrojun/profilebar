@@ -77,12 +77,7 @@ final class LinkRoutingSettingsView: NSView, NSTableViewDataSource, NSTableViewD
         // Links from other apps that match no rule. Links that pages open stay, so browsing in a profile isn't
         // pulled into another one.
         fallback.addItem(withTitle: "The profile Chrome picks")
-        for profile in profiles {
-            addProfileItem(to: fallback, title: title(of: profile), directory: profile.directory)
-        }
-        if let directory = settings.fallbackProfileDirectory, !profiles.contains(where: { $0.directory == directory }) {
-            addProfileItem(to: fallback, title: "\(directory) (not found)", directory: directory)
-        }
+        addDestinationItems(to: fallback, selected: settings.fallbackProfileDirectory)
         fallback.select(
             fallback.itemArray.first { $0.representedObject as? String == settings.fallbackProfileDirectory })
         fallback.isEnabled = settings.routeFrom.otherApps
@@ -173,13 +168,7 @@ final class LinkRoutingSettingsView: NSView, NSTableViewDataSource, NSTableViewD
             return Self.verticallyCentered(field)
         case .profile, nil:
             let popup = popUp(action: #selector(changeProfile(_:)))
-            for profile in profiles {
-                addProfileItem(to: popup, title: title(of: profile), directory: profile.directory)
-            }
-            if !profiles.contains(where: { $0.directory == rule.profileDirectory }) {
-                addProfileItem(
-                    to: popup, title: "\(rule.profileDirectory) (not found)", directory: rule.profileDirectory)
-            }
+            addDestinationItems(to: popup, selected: rule.profileDirectory)
             popup.select(popup.itemArray.first { $0.representedObject as? String == rule.profileDirectory })
             return popup
         }
@@ -196,6 +185,20 @@ final class LinkRoutingSettingsView: NSView, NSTableViewDataSource, NSTableViewD
             field.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
         ])
         return cell
+    }
+
+    /// Lists the profiles and Ask each time, plus the selected profile if it is no longer found, as the options page
+    /// does.
+    private func addDestinationItems(to popup: NSPopUpButton, selected: String?) {
+        for profile in profiles {
+            addProfileItem(to: popup, title: title(of: profile), directory: profile.directory)
+        }
+        addProfileItem(to: popup, title: "Ask each time", directory: LinkRoutingSettings.askDestination)
+        if let selected, selected != LinkRoutingSettings.askDestination,
+            !profiles.contains(where: { $0.directory == selected })
+        {
+            addProfileItem(to: popup, title: "\(selected) (not found)", directory: selected)
+        }
     }
 
     /// Adds the item through the menu, because `addItem(withTitle:)` replaces an item with the same title.
@@ -307,13 +310,18 @@ final class LinkRoutingSettingsView: NSView, NSTableViewDataSource, NSTableViewD
             let name =
                 rule.kind == .host
                 ? "site rule \(rule.host ?? "")\(rule.pathPrefix ?? "")" : "“URL contains” rule \(rule.text ?? "")"
-            return "Opens in \(profileName(rule.profileDirectory)), using the \(name)."
+            let destination =
+                rule.profileDirectory == LinkRoutingSettings.askDestination
+                ? "Asks which profile to open it in" : "Opens in \(profileName(rule.profileDirectory))"
+            return "\(destination), using the \(name)."
         }
         guard let fallback = settings.fallbackProfileDirectory else {
             return "No rule matches, so it stays where Chrome opens it."
         }
-        return "No rule matches. From other apps it opens in \(profileName(fallback)). "
-            + "From web pages it stays where it opened."
+        let destination =
+            fallback == LinkRoutingSettings.askDestination
+            ? "asks which profile to open it in" : "opens in \(profileName(fallback))"
+        return "No rule matches. From other apps it \(destination). From web pages it stays where it opened."
     }
 
     private func profileName(_ directory: String) -> String {

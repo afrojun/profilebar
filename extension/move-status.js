@@ -15,8 +15,10 @@ const messages = {
   "sign-in-site": "Sign-in sites can’t be routed, because every profile needs them to sign in. No rule was added.",
   "rule-not-saved": "ProfileBar could not save the rule. Open the ProfileBar for Chrome options to check your rules.",
   "rules-update-required": "Update ProfileBar to add link-routing rules.",
+  "rule-overridden": "A more specific rule for this page wins, so a rule for the whole site would not change where it opens. Change that rule in the ProfileBar for Chrome options. Nothing was moved.",
 };
 const headings = {
+  "rule-overridden": "Could not add the rule",
   "group-opened-ungrouped": "Tabs moved without a group",
   "sign-in-site": "Could not add the rule",
   "rule-not-saved": "Could not add the rule",
