@@ -20,8 +20,9 @@ sends that one URL and the profile directory to ProfileBar, which opens it
 there, and the extension then closes the new tab. If you choose a profile under
 **Open other links from apps in**, links from other apps that match no rule are
 sent to that profile the same way. When a rule or that setting says **Ask each
-time**, the tab shows the extension's profile chooser, and the URL is sent to
-ProfileBar only for the profile you pick. Other URLs that match no rule never
+time**, the tab shows the extension's profile chooser. The URL is sent to
+ProfileBar only if you pick another profile. Picking this one loads it in the
+same tab. Other URLs that match no rule never
 leave the extension.
 
 When ProfileBar opens a single page in a profile, the extension there compares
