@@ -232,9 +232,12 @@ function ruleRow(rule) {
   return row;
 }
 
-// Lists the identified profiles, plus the selected one if it is no longer found.
+// Lists the identified profiles and Ask each time, plus the selected profile if it is no longer found.
 function profileOptions(selected, ...extraOptions) {
-  const options = [...extraOptions, ...routingProfiles.map(({ directory, title }) => [directory, title])];
+  const options = [
+    ...extraOptions, ...routingProfiles.map(({ directory, title }) => [directory, title]),
+    [RoutingRules.ASK, "Ask each time"],
+  ];
   if (selected && !options.some(([value]) => value === selected)) options.push([selected, `${selected} (not found)`]);
   return options;
 }
@@ -365,12 +368,16 @@ function linkTestMessage(url) {
   }
   if (rule) {
     const name = rule.kind === "host" ? `site rule ${RoutingRules.siteText(rule)}` : `“URL contains” rule ${rule.text}`;
-    return `Opens in ${profileTitle(rule.profileDirectory)}, using the ${name}.`;
+    const where = rule.profileDirectory === RoutingRules.ASK
+      ? "Asks which profile to open it in"
+      : `Opens in ${profileTitle(rule.profileDirectory)}`;
+    return `${where}, using the ${name}.`;
   }
-  return fallbackProfileDirectory
-    ? `No rule matches. From other apps it opens in ${profileTitle(fallbackProfileDirectory)}. `
-      + "From web pages it stays where it opened."
-    : "No rule matches, so it stays where Chrome opens it.";
+  if (!fallbackProfileDirectory) return "No rule matches, so it stays where Chrome opens it.";
+  const where = fallbackProfileDirectory === RoutingRules.ASK
+    ? "asks which profile to open it in"
+    : `opens in ${profileTitle(fallbackProfileDirectory)}`;
+  return `No rule matches. From other apps it ${where}. From web pages it stays where it opened.`;
 }
 
 function profileList(directories) {

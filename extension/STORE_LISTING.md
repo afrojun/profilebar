@@ -71,8 +71,10 @@ own rules, through the local ProfileBar app.
   the first URL of each new tab to check it against the user's link-routing
   rules, and close it once another profile has opened it. Read the active
   tab's URL and group to show only the toolbar actions that apply, and which
-  tabs share a split view so a split moves together. Tabs that were already
-  open and navigation inside a tab are never read for link routing.
+  tabs share a split view so a split moves together. When a single page
+  arrives from another profile, compare its URL with the open tabs' URLs on the
+  device, to bring a tab that already shows it forward instead of opening a
+  copy. Navigation inside a tab is never read for link routing.
 - `tabGroups`: Read the chosen group's title, colour, and collapsed state, then
   recreate them in the destination profile. Check whether the focused window
   has a tab group, without reading URLs, to show the group actions only when
@@ -87,10 +89,12 @@ own rules, through the local ProfileBar app.
 activity. It reads selected tabs when the user chooses a move action, and the
 first URL of new tabs to compare with the user's link-routing rules on the
 device. It sends URLs only to the ProfileBar app on the same device, and only
-for a move action, a rule that names another profile, or the profile the user
-chose for links from other apps that match no rule. To show only the toolbar
-actions that apply, it also checks the active tab's URL and group on the
-device. Neither component retains them or collects other user data.
+for a move action, a rule that names another profile, the profile the user
+chose for links from other apps that match no rule, or the profile the user
+picks when a rule says to ask. To show only the toolbar actions that apply, it
+also checks the active tab's URL and group on the device. When a single page
+arrives from another profile, it compares that URL with the open tabs' URLs on
+the device. Neither component retains them or collects other user data.
 
 Certify the limited-use declarations in the Dashboard. Check the Dashboard's
 current wording before submission because Google may change the available data

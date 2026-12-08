@@ -98,6 +98,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     "identify-profiles": () => identifyProfiles(sender.tab),
     "profile-identified": () => rememberProfile(message.profileDirectory),
     "keep-tabs": () => keepTabs(message.tabIds ?? []).then(() => ({ ok: true }), () => ({ ok: false })),
+    "open-in-profile": () => openInChosenProfile(sender.tab, message),
   };
   const handler = handlers[message?.type];
   if (!handler) return false;
@@ -145,6 +146,10 @@ async function considerTab(tabId, url) {
     settle(tabId);
     return;
   }
+  if (destination === RoutingRules.ASK) {
+    void askWhereToOpen(tabId, url);
+    return;
+  }
   fresh.phase = "routing";
   const requestId = nextRouteRequest++;
   routeRequests.set(requestId, { tabId, url });
@@ -160,6 +165,50 @@ function routeDestination(url, source) {
   const rule = RoutingRules.winningRule(settings.rules, url);
   const destination = rule ? rule.profileDirectory : source === "otherApps" && settings.fallbackProfileDirectory;
   return destination && destination !== routing.profileDirectory ? destination : null;
+}
+
+// The chooser page replaces the tab's page and stays in this profile. A request block from before must not reload it.
+// The chooser replaces only a blank tab or the link itself, which a blocked tab still shows. A tab that started
+// loading another page while its window was checked keeps that page.
+async function askWhereToOpen(tabId, url) {
+  reloadedTabs.add(tabId);
+  settle(tabId);
+  const tab = await chrome.tabs.get(tabId).catch(() => null); // the user may have closed the tab
+  const shown = tab?.pendingUrl || tab?.url;
+  if (!tab || ![undefined, "", "about:blank", url].includes(shown)) return;
+  const chooser = chrome.runtime.getURL(`choose-profile.html#${encodeURIComponent(url)}`);
+  await chrome.tabs.update(tabId, { url: chooser }).catch(() => {});
+}
+
+// The chooser page in this tab sends the user's choice. Remembering it adds a site rule first, as the Always open
+// this site in menu does. The tab changes only while it still shows the chooser, because the user may have gone
+// elsewhere in it while ProfileBar opened the link.
+async function openInChosenProfile(tab, { url, profileDirectory, remember }) {
+  if (!tab || !RoutingRules.isWebUrl(url) || typeof profileDirectory !== "string") return { ok: false };
+  try {
+    await routerStartupSettled(); // Chrome may have restored the chooser along with the profiles it can open in
+    if (remember) {
+      const saved = await addSiteRule(url, profileDirectory);
+      if (!saved.ok) return saved;
+    }
+    if (profileDirectory === routing.profileDirectory) {
+      await keepTabs([tab.id]); // so an ask rule's request block skips the tab
+      if (await stillShows(tab)) await chrome.tabs.update(tab.id, { url });
+      return { ok: true };
+    }
+    const response = await chrome.runtime.sendNativeMessage(NATIVE_HOST, { type: "openURL", profileDirectory, url });
+    if (!response?.ok) return { ok: false, message: "ProfileBar could not open the link in that profile. Try again." };
+    if (await stillShows(tab)) await chrome.tabs.remove(tab.id).catch(() => {});
+    return { ok: true };
+  } catch (error) {
+    console.debug("Could not open the link in the chosen profile:", error);
+    return { ok: false, message: "Open ProfileBar, then try again." };
+  }
+}
+
+async function stillShows(tab) {
+  const current = await chrome.tabs.get(tab.id).catch(() => null);
+  return current?.url === tab.url && !current.pendingUrl;
 }
 
 // Popups, such as sign-in windows, and links opened into a split view stay where they are.
@@ -236,36 +285,64 @@ function updateBlockRules() {
   return update;
 }
 
-// Another profile routed these URLs here, or a manual move is arriving. Open them in this profile's last window.
-// started tells ProfileBar whether any tab opened, because opening the URLs another way would then duplicate them.
+// Another profile routed these URLs here, or a manual move is arriving. A single URL that a tab here already shows
+// brings that tab forward. Otherwise the URLs open in this profile's last window. started tells ProfileBar whether
+// any tab opened or came forward, because opening the URLs another way would then duplicate them.
 async function openArrivals({ requestId, urls, splits }) {
   let ok = false;
   let started = false;
   try {
     if (Array.isArray(urls) && urls.length > 0 && urls.every(RoutingRules.isWebUrl)) {
-      const window = await chrome.windows.getLastFocused({ windowTypes: ["normal"] });
-      const tabIds = [];
-      for (const [index, url] of urls.entries()) {
-        const tab = await chrome.tabs.create({ windowId: window.id, url: "about:blank", active: index === 0 });
-        tabIds.push(tab.id);
+      if (urls.length === 1 && await bringForwardTabShowing(urls[0])) {
         started = true;
-        // An old rule could still block the page, so the arrival fails rather than load it.
-        await keepTabs([tab.id]).catch(async (error) => {
-          await chrome.tabs.remove(tab.id).catch(() => {});
-          throw error;
-        });
-        await chrome.tabs.update(tab.id, { url });
+        ok = true;
+      } else {
+        const window = await chrome.windows.getLastFocused({ windowTypes: ["normal"] });
+        const tabIds = [];
+        for (const [index, url] of urls.entries()) {
+          const tab = await chrome.tabs.create({ windowId: window.id, url: "about:blank", active: index === 0 });
+          tabIds.push(tab.id);
+          started = true;
+          // An old rule could still block the page, so the arrival fails rather than load it.
+          await keepTabs([tab.id]).catch(async (error) => {
+            await chrome.tabs.remove(tab.id).catch(() => {});
+            throw error;
+          });
+          await chrome.tabs.update(tab.id, { url });
+        }
+        ok = true;
+        await TabSplits.rebuild(tabIds, splits);
+        await focusWindow(window);
       }
-      ok = true;
-      await TabSplits.rebuild(tabIds, splits);
-      await chrome.windows.update(window.id, window.state === "minimized"
-        ? { focused: true, state: "normal" }
-        : { focused: true }).catch(() => {}); // the tabs are open even if Chrome declines to focus the window
     }
   } catch (error) {
     console.debug("Could not open the routed tabs in this profile:", error);
   }
   routingPort?.postMessage({ type: "opened", requestId, ok, started });
+}
+
+// Brings forward a tab in a normal window that shows or is loading the URL. It reports false when no tab does, or
+// when the tab closed or navigated elsewhere before it came forward, so the URL then opens in a new tab. Chrome
+// normalises tab URLs, so the URL is too. A fresh tab may still be routed away and closed, so it is never reused.
+async function bringForwardTabShowing(url) {
+  const { href } = new URL(url);
+  const shows = (tab) => (tab?.pendingUrl || tab?.url) === href;
+  const tabs = await chrome.tabs.query({ windowType: "normal" });
+  const candidate = tabs.find((tab) => !freshTabs.has(tab.id) && shows(tab));
+  if (!candidate) return false;
+  try {
+    await chrome.tabs.update(candidate.id, { active: true });
+    await focusWindow(await chrome.windows.get(candidate.windowId));
+    return shows(await chrome.tabs.get(candidate.id)); // checked last, just before ProfileBar hears it opened
+  } catch {
+    return false;
+  }
+}
+
+function focusWindow(window) {
+  return chrome.windows.update(window.id, window.state === "minimized"
+    ? { focused: true, state: "normal" }
+    : { focused: true }).catch(() => {}); // the tabs are open even if Chrome declines to focus the window
 }
 
 // ProfileBar opened these tabs here, so they stay even if a rule names another profile. Request blocking skips
@@ -332,11 +409,20 @@ function routerStartupSettled() {
   return remaining > 0 ? new Promise((resolve) => setTimeout(resolve, remaining)) : Promise.resolve();
 }
 
+// Settings that ask are version 2, as ProfileBar saves them. An older ProfileBar rejects that version, because its
+// helper would route a link to a profile directory named ask, and Chrome would create that profile.
 async function saveLinkRouting(settings) {
+  const asks = settings.fallbackProfileDirectory === RoutingRules.ASK
+    || settings.rules.some(({ profileDirectory }) => profileDirectory === RoutingRules.ASK);
   try {
-    const response = await chrome.runtime.sendNativeMessage(NATIVE_HOST, { type: "saveLinkRouting", settings });
+    const response = await chrome.runtime.sendNativeMessage(NATIVE_HOST, {
+      type: "saveLinkRouting", settings: { ...settings, version: asks ? 2 : 1 },
+    });
     if (response?.ok) return { ok: true };
     if (response?.error === "invalid_request" && routing.status !== "connected") return UPDATE_REQUIRED;
+    if (response?.error === "unsupported_version" && asks) {
+      return { ok: false, error: "update-required", message: "Update ProfileBar to use Ask each time." };
+    }
     return {
       ok: false, error: response?.error ?? "failed", ruleIndex: response?.ruleIndex,
       message: response?.message ?? "ProfileBar could not save the rules.",
@@ -347,12 +433,22 @@ async function saveLinkRouting(settings) {
   }
 }
 
-// Adds an exact-host rule for the page, replacing any rule for the same host without a path.
+// Adds an exact-host rule for the page, replacing any rule for the same host without a path. A rule with a path for
+// the page still wins over it, so then nothing is saved.
 function addSiteRule(url, profileDirectory) {
   if (!routing.settings) return Promise.resolve(UPDATE_REQUIRED);
   const host = new URL(url).hostname;
+  const siteRule = { id: crypto.randomUUID(), kind: "host", host, pathPrefix: "", profileDirectory };
   const rules = routing.settings.rules.filter((rule) => !(rule.kind === "host" && rule.host === host && !rule.pathPrefix));
-  rules.push({ id: crypto.randomUUID(), kind: "host", host, pathPrefix: "", profileDirectory });
+  rules.push(siteRule);
+  // ProfileBar rejects rules for sign-in sites itself, which match no rule here.
+  if (RoutingRules.isRoutable(url) && RoutingRules.winningRule(rules, url)?.id !== siteRule.id) {
+    return Promise.resolve({
+      ok: false, error: "rule-overridden",
+      message: "A more specific rule for this page wins, so ProfileBar can’t remember this choice. Change that rule "
+        + "in the ProfileBar for Chrome options.",
+    });
+  }
   return saveLinkRouting({ ...routing.settings, rules });
 }
 

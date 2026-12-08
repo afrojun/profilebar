@@ -4,6 +4,9 @@ const RoutingRules = (() => {
   // Every profile needs these to sign in, so they are never routed. Keep this list in sync with
   // LinkRoutingSettings.signInHosts in Sources/ProfileBar/LinkRouting.swift.
   const SIGN_IN_HOSTS = ["accounts.google.com", "login.microsoftonline.com", "login.live.com", "appleid.apple.com", "okta.com"];
+  // A rule or the fallback can name this instead of a profile directory, to ask which profile opens the link. Keep it
+  // the same as LinkRoutingSettings.askDestination in Sources/ProfileBar/LinkRouting.swift.
+  const ASK = "ask";
 
   function isWebUrl(url) {
     return typeof url === "string" && /^https?:\/\//i.test(url);
@@ -51,8 +54,9 @@ const RoutingRules = (() => {
   }
 
   // Chrome applies the highest-priority matching rule, so it picks the same winner as winningRule. A rule for
-  // another profile blocks the request, and a rule for this profile allows it over any lower-priority block.
-  // Sign-in sites are allowed above every rule.
+  // another profile blocks the request, and a rule for this profile allows it over any lower-priority block. An ask
+  // rule blocks it too, so the page loads only in the profile the user picks. Sign-in sites are allowed above every
+  // rule.
   function sessionRules(rules, profileDirectory, excludedTabIds) {
     if (rules.length === 0) return [];
     const ranked = rankedRules(rules);
@@ -92,5 +96,5 @@ const RoutingRules = (() => {
     return `${rule.host}${rule.pathPrefix}`;
   }
 
-  return { isWebUrl, isSignInUrl, isRoutable, winningRule, sessionRules, parseSite, siteText };
+  return { ASK, isWebUrl, isSignInUrl, isRoutable, winningRule, sessionRules, parseSite, siteText };
 })();

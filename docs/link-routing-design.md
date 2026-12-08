@@ -116,10 +116,26 @@ sequenceDiagram
 - The destination extension copy creates the tab in that profile's last-focused window. It then calls `windows.update({ focused: true })`.
   - This brings the window forward, including from another desktop Space.
   - ProfileBar's Accessibility raise is not needed.
+- When the helper sends a single URL and a tab in a normal window already shows or is loading it, the destination brings that tab forward instead of opening a copy. Tabs that are still fresh are skipped, because they may be routed away, and when the tab closes or navigates elsewhere before the reply, the URL opens in a new tab instead. Several URLs always open as new tabs, so their order and split views stay intact. Tab URLs are compared after `new URL()` normalises the arriving URL, as Chrome normalises tab URLs.
 - If the destination profile has no window or no connected extension copy, the helper runs `open -na "Google Chrome" --args --profile-directory=<directory> <url>`. This is the same path that tab moves use today.
 - The source tab closes only after the helper reports success. This matches the rule for manual moves.
   - If request blocking stopped the source tab and it now shows another URL, the user navigated it, so it stays open.
 - The destination reports whether it started opening tabs. The helper falls back to `open -na` only when nothing opened, such as when the profile has no window. If the destination might have opened some tabs, including when it does not answer in time, the helper reports failure instead, so the source tab stays open and no tab opens twice.
+
+### Asking which profile
+
+A rule or the fallback can name `ask` instead of a profile directory. Settings shows it as **Ask each time**.
+
+- The source tab settles, which removes it from request blocking, and loads the extension's `choose-profile.html` with the link in its hash. The extension never reloads it after an earlier request block. A tab that started loading another page while its window was checked keeps that page.
+- An ask rule blocks the request in every profile, as a rule for another profile does, so the page loads only in the profile the user picks. An ask fallback has no request block, so the page loads briefly first, as it does for a fallback profile.
+- The chooser lists every profile, including this one.
+  - Picking this profile loads the link in the chooser's tab.
+  - Picking another profile sends `openURL` to the helper, the same request a manual move sends. The chooser's tab closes after the helper reports success. Otherwise it stays open and shows the reason.
+  - Either way, the tab changes only while it still shows the chooser, because the user may have gone elsewhere in it meanwhile.
+  - A choice waits for the [startup period](#no-links-during-chrome-startup) to end, because Chrome may have restored the chooser.
+- **Always open this site in the profile I choose** adds an exact-host rule first, as the right-click item does. It replaces an ask rule only when that rule names the same host without a path. When a rule with a path for the page would still win, the extension saves nothing and says so. The right-click item does the same.
+- Settings that use `ask` are saved as version 2, and other settings stay version 1. ProfileBar and the extension both set the version when they save, and the extension asks the user to update ProfileBar when it refuses version 2. A helper from before this change rejects version 2 and turns routing off, so it never takes `ask` for a profile directory. Without this, a helper that an older extension copy started before ProfileBar was updated would run `open -na` with `--profile-directory=ask`, and Chrome would create that profile.
+- The current helper never routes to `ask` either. An older extension copy that reads an ask rule tries to, so the helper reports failure and the tab reloads where it opened.
 
 ### No links during Chrome startup
 
@@ -205,11 +221,12 @@ Route links from:  ☑ Other apps   ☑ Web pages
 }
 ```
 
-- Rules name profiles by directory, because directories stay stable when a profile is renamed.
-- `fallbackProfileDirectory` is optional. Without it, links that match no rule stay where Chrome opens them.
+- Rules name profiles by directory, because directories stay stable when a profile is renamed. `profileDirectory` can also be `ask` (see [Asking which profile](#asking-which-profile)). Chrome names profile directories `Default`, `Profile N`, `Guest Profile`, and `System Profile`, so `ask` cannot collide with one.
+- `fallbackProfileDirectory` is optional, and can also be `ask`. Without it, links that match no rule stay where Chrome opens them.
+- `version` is 2 when a rule or the fallback is `ask`, and 1 otherwise (see [Asking which profile](#asking-which-profile)).
 - The helper validates every write:
   - Hosts must be valid host names.
-  - Profile directories must pass `ChromeProfile`'s directory check.
+  - Profile directories must pass `ChromeProfile`'s directory check, or be `ask`.
   - The file can hold at most 500 rules.
 - Each helper watches the file and sends every change to its extension copy. An edit in one profile reaches all open profiles.
 

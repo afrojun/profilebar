@@ -55,6 +55,8 @@ For link routing, load the development extension in at least two profiles, choos
 - With a profile chosen under **Open other links from apps in**, a link from another app that matches no rule opens there, while a link that a page opens with no matching rule stays put.
 - Clearing **Other apps** or **Web pages** stops routing from that source, and edits in Settings and on the options page reach every profile.
 - **Always open this site in** saves a rule and moves the page.
+- A link whose rule says **Ask each time** shows the profile chooser without loading the page. Picking this profile loads it in that tab, and picking another opens it there and closes the chooser. With **Always open this site in the profile I choose** ticked, the next link to that site opens without asking. An ask fallback asks for unmatched links from other apps only.
+- A routed link or a single moved tab whose exact URL is already open in the destination brings that tab forward, with no copy. Moving several tabs still opens them all.
 - **Test a link** names the same profile and rule in Settings and on the options page.
 
 Never test Chrome restarts or session restore while anything can route or open URLs. Sending URLs to a profile before Chrome has restored it makes Chrome skip that profile's session restore.

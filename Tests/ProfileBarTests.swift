@@ -397,6 +397,16 @@ struct ProfileBarTests {
             (try? LinkRoutingSettings(rules: [], fallbackProfileDirectory: "../Default").validated()) == nil
                 && (try? LinkRoutingSettings(rules: [], fallbackProfileDirectory: "Profile 2").validated()) != nil,
             "the fallback for unmatched links must be a valid profile directory")
+        // An older helper rejects version 2, so it never routes a link to a profile directory named ask.
+        expect(
+            (try? LinkRoutingSettings(
+                rules: [hostRule("example.com", profile: LinkRoutingSettings.askDestination)]
+            ).validated())?.version == 2
+                && (try? LinkRoutingSettings(
+                    rules: [], fallbackProfileDirectory: LinkRoutingSettings.askDestination
+                ).validated())?.version == 2
+                && (try? LinkRoutingSettings(version: 2, rules: [hostRule("example.com")]).validated())?.version == 1,
+            "settings that ask are saved as version 2, and others stay version 1")
         struct RoutingCases: Decodable {
             struct Group: Decodable {
                 struct Case: Decodable {
@@ -421,7 +431,7 @@ struct ProfileBarTests {
             }
         }
         expect(
-            routingError([], version: 2)?.reason == .unsupportedVersion,
+            routingError([], version: 3)?.reason == .unsupportedVersion,
             "settings from a newer ProfileBar should not be changed")
 
         let routingFolder = FileManager.default.temporaryDirectory
@@ -553,6 +563,19 @@ struct ProfileBarTests {
                 && destinationRequests.withLock({ destinationURLs }) == ["https://example.com/routed"],
             "a routed URL should reach a connected destination through its helper")
         destination.close()
+
+        // A listener answers instead of Chrome if the check fails, so the test never creates a profile.
+        let askListener = try! ProfileRelayListener(profileDirectory: LinkRoutingSettings.askDestination) { _ in
+            ["ok": true]
+        }
+        session.handle([
+            "type": "route", "requestId": 8, "url": "https://example.com/ask",
+            "profileDirectory": LinkRoutingSettings.askDestination,
+        ])
+        expect(
+            nextSessionMessage()?["ok"] as? Bool == false,
+            "an older extension's route to ask must not open a profile with that name")
+        askListener.close()
 
         try! LinkRoutingStore.save(LinkRoutingSettings(rules: []), to: routingFile)
         let changedSettings = nextSessionMessage()

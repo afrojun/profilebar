@@ -471,7 +471,9 @@ async function alwaysOpenSite(profileDirectory, info, tab) {
   }
   const result = await addSiteRule(url, profileDirectory);
   if (!result.ok) {
-    const codes = { "sign_in_host": "sign-in-site", "update-required": "rules-update-required" };
+    const codes = {
+      "sign_in_host": "sign-in-site", "update-required": "rules-update-required", "rule-overridden": "rule-overridden",
+    };
     await showMoveError(codes[result.error] ?? "rule-not-saved");
     return;
   }
