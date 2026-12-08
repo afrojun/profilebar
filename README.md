@@ -81,10 +81,13 @@ choose it under **Open other links from apps in**. Links that pages open never
 use it.
 
 Choose **Ask each time** instead of a profile, for a rule or for other links
-from apps, to pick the profile when the link opens. The tab shows a button for
-each profile, and the page loads only in the one you click. Tick **Always open
+from apps, to pick the profile when the link opens. It needs ProfileBar 1.7 and
+ProfileBar for Chrome 1.3 or later. The tab shows a button for each profile.
+For a rule, the page loads only in the one you click. For other links from
+apps, the page may start loading before the buttons appear. Tick **Always open
 this site in the profile I choose** to add a site rule for the link's site, so
-that site stops asking.
+that site stops asking. If a rule with a path would still win for that page,
+nothing is saved and the chooser says why.
 
 When the link is already open in its profile, ProfileBar brings that tab
 forward instead of opening a copy. This also applies when you move a single

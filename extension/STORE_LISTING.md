@@ -22,7 +22,9 @@ Chrome 155 or later, split views arrive split.
 
 Link routing opens new tabs in the profile you choose for each site, without
 changing your default browser. Add rules on the options page, in ProfileBar, or
-by right-clicking a page and choosing **Always open this site in**.
+by right-clicking a page and choosing **Always open this site in**. With ProfileBar
+1.7 or later, a rule can ask which profile to use each time instead. A single
+link that's already open in its profile brings that tab forward.
 
 Requires ProfileBar, a free menu-bar app for macOS that opens the pages in the
 chosen profile. Install it from https://afrojun.dev/profilebar/ and open it
@@ -90,8 +92,8 @@ activity. It reads selected tabs when the user chooses a move action, and the
 first URL of new tabs to compare with the user's link-routing rules on the
 device. It sends URLs only to the ProfileBar app on the same device, and only
 for a move action, a rule that names another profile, the profile the user
-chose for links from other apps that match no rule, or the profile the user
-picks when a rule says to ask. To show only the toolbar actions that apply, it
+chose for links from other apps that match no rule, or another profile the
+user picks when a rule or that setting says to ask. To show only the toolbar actions that apply, it
 also checks the active tab's URL and group on the device. When a single page
 arrives from another profile, it compares that URL with the open tabs' URLs on
 the device. Neither component retains them or collects other user data.
@@ -116,7 +118,7 @@ Moving tabs needs the ProfileBar app on macOS and at least two Chrome profiles.
 
 1. Install the extension before ProfileBar. The setup page should explain how
    to connect, and the right-click menu should offer **Set up ProfileBar…**.
-2. Install ProfileBar 1.6 or later from https://afrojun.dev/profilebar/ and
+2. Install ProfileBar 1.7 or later from https://afrojun.dev/profilebar/ and
    open it once. Choose **Check again** on the setup page. It should report
    **Connected**.
 3. Right-click a normal HTTPS page, choose **Move tab to profile**, and select
@@ -141,16 +143,23 @@ Moving tabs needs the ProfileBar app on macOS and at least two Chrome profiles.
 9. In Chrome 155 or later, put two HTTPS tabs in a split view, right-click
    either half in the tab strip, and move it. Confirm both open side by side in
    the other profile.
+10. On the options page, change the `example.com` rule to **Ask each time**.
+    In the first profile, open `https://example.com` in a new tab. Confirm a
+    profile chooser appears. Leave **Always open this site in the profile I
+    choose** unticked and pick the other profile. Confirm the page opens there
+    and the chooser closes. Return to the first profile, open the link in a new
+    tab again, and pick the other profile. Confirm the tab already showing it
+    comes forward, with no copy.
 
 Condensed version for the Dashboard:
 
-> Needs macOS, two Chrome profiles, and ProfileBar 1.6+ from
-> https://afrojun.dev/profilebar/ (open it once). Install the extension in both
-> profiles and choose Identify profiles on its options page. Right-click a page,
-> a tab, or the toolbar icon and choose Move tab to profile. Add the rule
-> example.com for the other profile, then open https://example.com in a new tab:
-> it opens there. A tab reopened with Cmd+Shift+T stays put. In Chrome 155+, a
-> split view moved from the tab strip arrives split.
+> Needs macOS, two Chrome profiles, and ProfileBar 1.7+ from
+> https://afrojun.dev/profilebar/ (open it). Install the extension in both
+> profiles and choose Identify profiles on its options page. Right-click a page
+> and choose Move tab to profile. Add the rule example.com for the other
+> profile, then open https://example.com in a new tab: it opens there. Set the
+> rule to Ask each time and repeat that in the first profile: a chooser appears.
+> Pick the other profile: its example.com tab comes forward.
 
 ## Assets
 

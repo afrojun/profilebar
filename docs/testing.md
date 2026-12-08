@@ -55,7 +55,7 @@ For link routing, load the development extension in at least two profiles, choos
 - With a profile chosen under **Open other links from apps in**, a link from another app that matches no rule opens there, while a link that a page opens with no matching rule stays put.
 - Clearing **Other apps** or **Web pages** stops routing from that source, and edits in Settings and on the options page reach every profile.
 - **Always open this site in** saves a rule and moves the page.
-- A link whose rule says **Ask each time** shows the profile chooser without loading the page. Picking this profile loads it in that tab, and picking another opens it there and closes the chooser. With **Always open this site in the profile I choose** ticked, the next link to that site opens without asking. An ask fallback asks for unmatched links from other apps only.
+- A link whose rule says **Ask each time** shows the profile chooser without loading the page, both from another app and when a page opens it in a new tab. Picking this profile loads it in that tab, and picking another opens it there and closes the chooser. For a host-only rule such as `example.com`, ticking **Always open this site in the profile I choose** saves a rule, and the next link to that site opens without asking. When an ask rule with a path wins, the chooser says it can't remember the choice and saves nothing. With an ask fallback, an unmatched link from another app shows the chooser, and an unmatched link that a page opens stays put.
 - A routed link or a single moved tab whose exact URL is already open in the destination brings that tab forward, with no copy. Moving several tabs still opens them all.
 - **Test a link** names the same profile and rule in Settings and on the options page.
 
